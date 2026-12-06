@@ -1,0 +1,29 @@
+version: 2
+
+# Chaque entrée attend 7 jours après une publication avant de la proposer
+# (cooldown) ; les mises à jour de sécurité ne sont pas retardées.
+updates:
+  # Dépendances des bancs qualité : qa/package.json et qa/package-lock.json.
+  # Les montées mineures et correctives arrivent dans une seule PR, les
+  # majeures une par une.
+  - package-ecosystem: npm
+    directory: /qa
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
