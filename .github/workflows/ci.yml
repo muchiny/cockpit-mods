@@ -25,6 +25,7 @@ jobs:
   qa:
     name: Tests et couverture
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +73,7 @@ jobs:
           # Le rapport de status-band est sous un dossier caché (.coverage).
           include-hidden-files: true
           if-no-files-found: error
+          retention-days: 1
 
   # Analyse SonarQube Cloud : les sources, avec les deux rapports lcov du job
   # `qa` ; réglages dans sonar-project.properties. Ce job n'installe ni ne
@@ -80,7 +82,10 @@ jobs:
   sonar:
     name: SonarQube Cloud
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     needs: qa
+    permissions:
+      contents: read
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -91,11 +96,29 @@ jobs:
           persist-credentials: false
           # Historique complet : Sonar lit le blame pour distinguer le code neuf.
           fetch-depth: 0
+      # L'artefact vient d'un job qui exécute du code du dépôt : il est extrait
+      # hors du checkout afin qu'aucun fichier ne puisse écraser le dépôt.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-lcov
-          path: qa
+          path: ${{ runner.temp }}/sonar-reports/coverage-lcov
+      - name: Copier les rapports de couverture dans le dépôt
+        env:
+          REPORTS: ${{ runner.temp }}/sonar-reports/coverage-lcov
+        run: |
+          set -euo pipefail
+          for rel in status-band/.coverage/report/lcov.info plan-de-vol/coverage/lcov.info; do
+            src="$REPORTS/$rel"
+            dst="qa/$rel"
+            [[ -f "$src" && ! -L "$src" ]] \
+              || { echo "::error::$rel absent ou non régulier"; exit 1; }
+            [[ ! -e "$dst" && ! -L "$dst" ]] \
+              || { echo "::error::$dst existe déjà dans le dépôt"; exit 1; }
+            mkdir -p -- "$(dirname "$dst")"
+            cp -- "$src" "$dst"
+          done
       - name: SonarQube scan
-        uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
